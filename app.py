@@ -92,64 +92,52 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
                 font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 
             for line in lines.values():
-                original = " ".join(line["words"])
+                
+from concurrent.futures import ThreadPoolExecutor
 
-                if len(original) < 2:
-                    continue
+entries = []
 
-                try:
-                    translated = translator.translate(original)
-                except Exception:
-                    continue
+for line in lines.values():
+    original = " ".join(line["words"])
 
-                boxes = line["boxes"]
-                x1 = min(b[0] for b in boxes)
-                y1 = min(b[1] for b in boxes)
-                x2 = max(b[2] for b in boxes)
-                y2 = max(b[3] for b in boxes)
+    if len(original) < 2:
+        continue
 
-                draw.rectangle(
-                    (x1-2, y1-2, x2+2, y2+2),
-                    fill="white"
-                )
+    boxes = line["boxes"]
+    x1 = min(b[0] for b in boxes)
+    y1 = min(b[1] for b in boxes)
+    x2 = max(b[2] for b in boxes)
+    y2 = max(b[3] for b in boxes)
 
-                font_size = max(12, y2-y1)
-                font = ImageFont.truetype(font_path, font_size)
+    entries.append((original, x1, y1, x2, y2))
 
-                draw.text(
-                    (x1, y1),
-                    translated,
-                    fill="black",
-                    font=font
-                )
+def translate_one(text):
+    return translator.translate(text)
 
-            page_bytes = io.BytesIO()
-            image.save(page_bytes, format="PNG")
-
-            new_page = output.new_page(
-                width=page.rect.width,
-                height=page.rect.height
-            )
-
-            new_page.insert_image(
-                new_page.rect,
-                stream=page_bytes.getvalue()
-            )
-
-            progress.progress((page_no + 1) / len(doc))
-            status.write(
-                f"Translating page {page_no + 1} of {len(doc)}"
-            )
-
-        result = output.tobytes()
-        st.success("Comic translation completed!")
-
-        st.download_button(
-            "📥 Download Hindi Comic PDF",
-            data=result,
-            file_name="translated_comic.pdf",
-            mime="application/pdf"
+with ThreadPoolExecutor(max_workers=5) as executor:
+    results = list(
+        executor.map(
+            translate_one,
+            [entry[0] for entry in entries]
         )
+    )
 
-    except Exception as e:
-        st.error(f"Error: {e}")
+for entry, translated in zip(entries, results):
+    original, x1, y1, x2, y2 = entry
+
+    draw.rectangle(
+        (x1-2, y1-2, x2+2, y2+2),
+        fill="white"
+    )
+
+    font_size = max(12, y2-y1)
+    font = ImageFont.truetype(font_path, font_size)
+
+    draw.text(
+        (x1, y1),
+        translated or original,
+        fill="black",
+        font=font
+    )
+
+                
