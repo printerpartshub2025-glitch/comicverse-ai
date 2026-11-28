@@ -1,2 +1,6 @@
 
 streamlit
+pymupdf
+pytesseract
+pillow
+deep-translator
