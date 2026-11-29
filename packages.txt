@@ -2,3 +2,7 @@
 tesseract-ocr
 tesseract-ocr-eng
 fonts-noto-core
+libraqm-dev
+libharfbuzz-dev
+libfribidi-dev
+libfreetype6-dev
