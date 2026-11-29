@@ -11,19 +11,12 @@ import json
 import urllib.request
 import urllib.parse
 
-
-st.set_page_config(
-    page_title="ComicVerse AI",
-    page_icon="📚"
-)
+st.set_page_config(page_title="ComicVerse AI", page_icon="📚")
 
 st.title("📚 ComicVerse AI")
 st.write("Translate your comics into your language!")
 
-uploaded_file = st.file_uploader(
-    "Upload Comic PDF",
-    type=["pdf"]
-)
+uploaded_file = st.file_uploader("Upload Comic PDF", type=["pdf"])
 
 languages = {
     "Hindi": "hi",
@@ -36,35 +29,27 @@ languages = {
     "Chinese": "zh-CN"
 }
 
-target = st.selectbox(
-    "Choose language",
-    list(languages.keys())
-)
-
+target = st.selectbox("Choose language", list(languages.keys()))
 language_code = languages[target]
 
 
 # --------------------------------
-# MYMEMORY FREE TRANSLATOR
+# TRANSLATION
 # --------------------------------
 
 def split_text(text, max_bytes=450):
-
     words = text.split()
     chunks = []
     current = ""
 
     for word in words:
-
         test = current + " " + word if current else word
 
         if len(test.encode("utf-8")) <= max_bytes:
             current = test
-
         else:
             if current:
                 chunks.append(current)
-
             current = word
 
     if current:
@@ -74,7 +59,6 @@ def split_text(text, max_bytes=450):
 
 
 def translate_one(text, language):
-
     url = "https://api.mymemory.translated.net/get"
 
     params = {
@@ -86,113 +70,72 @@ def translate_one(text, language):
 
     request = urllib.request.Request(
         f"{url}?{query}",
-        headers={
-            "User-Agent": "ComicVerseAI/1.0"
-        }
+        headers={"User-Agent": "ComicVerseAI/1.0"}
     )
 
-    with urllib.request.urlopen(
-        request,
-        timeout=25
-    ) as response:
-
-        data = json.loads(
-            response.read().decode("utf-8")
-        )
+    with urllib.request.urlopen(request, timeout=25) as response:
+        data = json.loads(response.read().decode("utf-8"))
 
     if data.get("quotaFinished"):
-        raise Exception(
-            "MyMemory daily free limit finished. Try tomorrow."
-        )
+        raise Exception("Daily free translation limit finished.")
 
     if data.get("responseStatus") != 200:
-        raise Exception(
-            data.get("responseDetails", "Translation failed")
-        )
+        raise Exception(data.get("responseDetails", "Translation failed"))
 
-    result = data.get(
-        "responseData", {}
-    ).get("translatedText", "")
+    result = data.get("responseData", {}).get("translatedText", "")
 
-    if not result:
-        raise Exception("Empty translation received")
-
-    if "MYMEMORY WARNING" in result.upper():
-        raise Exception(result)
+    if not result or "MYMEMORY WARNING" in result.upper():
+        raise Exception("Invalid translation received")
 
     return result
 
 
 def translate_all_texts(texts, language, progress_text):
-
     results = []
     total = len(texts)
 
     for index, original in enumerate(texts):
-
         progress_text.info(
             f"Translating text {index + 1} of {total}..."
         )
 
         try:
-
             chunks = split_text(original)
             translated_chunks = []
 
             for chunk in chunks:
-
                 translated = None
                 last_error = None
 
                 for attempt in range(2):
-
                     try:
-                        translated = translate_one(
-                            chunk,
-                            language
-                        )
+                        translated = translate_one(chunk, language)
                         break
-
                     except Exception as e:
-
                         last_error = str(e)
-
-                        if "daily free limit" in last_error.lower():
-                            break
-
                         if attempt == 0:
                             time.sleep(3)
 
                 if not translated:
-                    raise Exception(
-                        last_error or "Translation failed"
-                    )
+                    raise Exception(last_error or "Translation failed")
 
                 translated_chunks.append(translated)
-
                 time.sleep(1)
 
-            results.append(
-                (" ".join(translated_chunks), None)
-            )
+            results.append((" ".join(translated_chunks), None))
 
         except Exception as e:
-
-            results.append(
-                (None, str(e))
-            )
+            results.append((None, str(e)))
 
     return results
 
 
 # --------------------------------
-# FONT SETTINGS
+# FONT
 # --------------------------------
 
 def get_font_path(language):
-
     if language == "hi":
-
         font_path = (
             "/usr/share/fonts/truetype/noto/"
             "NotoSerifDevanagari-Bold.ttf"
@@ -209,12 +152,9 @@ def get_font_path(language):
         if font_files:
             return font_files[0]
 
-        raise Exception("Hindi Devanagari font not found")
+        raise Exception("Hindi font not found")
 
-    font_path = (
-        "/usr/share/fonts/truetype/dejavu/"
-        "DejaVuSans.ttf"
-    )
+    font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 
     if os.path.exists(font_path):
         return font_path
@@ -223,13 +163,8 @@ def get_font_path(language):
 
 
 def get_text_options(language):
-
     if language == "hi":
-        return {
-            "direction": "ltr",
-            "language": "hi"
-        }
-
+        return {"direction": "ltr", "language": "hi"}
     return {}
 
 
@@ -238,13 +173,11 @@ def get_text_options(language):
 # --------------------------------
 
 def wrap_text(text, font, draw, max_width, options):
-
     words = text.split()
     lines = []
     current = ""
 
     for word in words:
-
         test = current + " " + word if current else word
 
         width = draw.textlength(
@@ -255,12 +188,9 @@ def wrap_text(text, font, draw, max_width, options):
 
         if width <= max_width:
             current = test
-
         else:
-
             if current:
                 lines.append(current)
-
             current = word
 
     if current:
@@ -270,18 +200,16 @@ def wrap_text(text, font, draw, max_width, options):
 
 
 # --------------------------------
-# FIT TEXT INSIDE BOX
+# FIT TEXT
 # --------------------------------
 
 def fit_text(draw, text, box, font_path, options):
-
     x1, y1, x2, y2 = box
 
-    max_width = max(1, x2 - x1 - 12)
-    max_height = max(1, y2 - y1 - 12)
+    max_width = max(1, x2 - x1 - 16)
+    max_height = max(1, y2 - y1 - 16)
 
-    for size in range(34, 5, -1):
-
+    for size in range(36, 5, -1):
         font = ImageFont.truetype(
             font_path,
             size,
@@ -299,22 +227,15 @@ def fit_text(draw, text, box, font_path, options):
         heights = []
 
         for line in lines:
-
             bbox = draw.textbbox(
                 (0, 0),
                 line,
                 font=font,
                 **options
             )
+            heights.append(bbox[3] - bbox[1])
 
-            heights.append(
-                bbox[3] - bbox[1]
-            )
-
-        total_height = (
-            sum(heights)
-            + max(0, len(lines) - 1) * 4
-        )
+        total_height = sum(heights) + max(0, len(lines) - 1) * 4
 
         if total_height <= max_height:
             return font, lines, heights
@@ -325,28 +246,18 @@ def fit_text(draw, text, box, font_path, options):
         layout_engine=ImageFont.Layout.RAQM
     )
 
-    lines = wrap_text(
-        text,
-        font,
-        draw,
-        max_width,
-        options
-    )
+    lines = wrap_text(text, font, draw, max_width, options)
 
     heights = []
 
     for line in lines:
-
         bbox = draw.textbbox(
             (0, 0),
             line,
             font=font,
             **options
         )
-
-        heights.append(
-            bbox[3] - bbox[1]
-        )
+        heights.append(bbox[3] - bbox[1])
 
     return font, lines, heights
 
@@ -361,7 +272,6 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
     output = None
 
     try:
-
         if not features.check("raqm"):
             st.error("RAQM support is missing.")
             st.stop()
@@ -375,7 +285,6 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
         )
 
         output = fitz.open()
-
         total_pages = len(doc)
 
         if total_pages == 0:
@@ -386,14 +295,11 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
         status = st.empty()
 
         for page_no, page in enumerate(doc):
-
             status.info(
                 f"Processing page {page_no + 1} of {total_pages}"
             )
 
-            pix = page.get_pixmap(
-                matrix=fitz.Matrix(2, 2)
-            )
+            pix = page.get_pixmap(matrix=fitz.Matrix(2, 2))
 
             image = Image.open(
                 io.BytesIO(pix.tobytes("png"))
@@ -408,7 +314,6 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
             paragraphs = {}
 
             for i, word in enumerate(data["text"]):
-
                 word = word.strip()
 
                 if not word:
@@ -422,7 +327,6 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
                 line_no = data["line_num"][i]
 
                 if key not in paragraphs:
-
                     paragraphs[key] = {
                         "lines": {},
                         "boxes": []
@@ -445,7 +349,6 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
             entries = []
 
             for paragraph in paragraphs.values():
-
                 original = " ".join(
                     " ".join(paragraph["lines"][n])
                     for n in sorted(paragraph["lines"])
@@ -461,9 +364,7 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
                 x2 = max(b[2] for b in boxes)
                 y2 = max(b[3] for b in boxes)
 
-                entries.append(
-                    (original, x1, y1, x2, y2)
-                )
+                entries.append((original, x1, y1, x2, y2))
 
             results = translate_all_texts(
                 [entry[0] for entry in entries],
@@ -476,31 +377,19 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
             successful = 0
             failed = 0
 
-            st.subheader(
-                f"Page {page_no + 1} Translation"
-            )
+            st.subheader(f"Page {page_no + 1} Translation")
 
-            for index, (entry, result) in enumerate(
-                zip(entries, results)
-            ):
-
+            for index, (entry, result) in enumerate(zip(entries, results)):
                 original, x1, y1, x2, y2 = entry
-
                 translated, error = result
 
                 with st.expander(f"Text {index + 1}"):
-
                     st.write("Original English:")
                     st.write(original)
 
                     if error:
-
                         failed += 1
-
-                        st.error(
-                            "Translation failed: " + error
-                        )
-
+                        st.error("Translation failed: " + error)
                         continue
 
                     st.write("Translated text:")
@@ -512,20 +401,24 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
 
                 successful += 1
 
-                margin = 5
+                # Expanded white area around OCR text
+                text_width = x2 - x1
+                text_height = y2 - y1
+
+                margin_x = max(15, int(text_width * 0.08))
+                margin_y = max(12, int(text_height * 0.45))
 
                 box = (
-                    max(0, x1 - margin),
-                    max(0, y1 - margin),
-                    min(image.width, x2 + margin),
-                    min(image.height, y2 + margin)
+                    max(0, x1 - margin_x),
+                    max(0, y1 - margin_y),
+                    min(image.width, x2 + margin_x),
+                    min(image.height, y2 + margin_y)
                 )
 
-                draw.rectangle(
-                    box,
-                    fill="white"
-                )
+                # Cover old English text
+                draw.rectangle(box, fill="white")
 
+                # Fit Hindi inside expanded area
                 font, lines, heights = fit_text(
                     draw,
                     translated,
@@ -545,7 +438,6 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
                 )
 
                 for line, line_height in zip(lines, heights):
-
                     bbox = draw.textbbox(
                         (0, 0),
                         line,
@@ -565,10 +457,7 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
                     )
 
                     draw.text(
-                        (
-                            text_x,
-                            current_y - bbox[1]
-                        ),
+                        (text_x, current_y - bbox[1]),
                         line,
                         fill="black",
                         font=font,
@@ -577,17 +466,10 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
 
                     current_y += line_height + 4
 
-            st.write(
-                f"Successful translations: {successful}"
-            )
+            st.write(f"Successful translations: {successful}")
+            st.write(f"Failed translations: {failed}")
 
-            st.write(
-                f"Failed translations: {failed}"
-            )
-
-            st.subheader(
-                f"Final Image Preview - Page {page_no + 1}"
-            )
+            st.subheader(f"Final Image Preview - Page {page_no + 1}")
 
             st.image(
                 image,
@@ -595,11 +477,7 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
             )
 
             image_bytes = io.BytesIO()
-
-            image.save(
-                image_bytes,
-                format="PNG"
-            )
+            image.save(image_bytes, format="PNG")
 
             new_page = output.new_page(
                 width=page.rect.width,
@@ -611,15 +489,11 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
                 stream=image_bytes.getvalue()
             )
 
-            progress.progress(
-                (page_no + 1) / total_pages
-            )
+            progress.progress((page_no + 1) / total_pages)
 
         pdf_bytes = output.tobytes()
 
-        status.success(
-            "Comic processing completed!"
-        )
+        status.success("Comic processing completed!")
 
         st.download_button(
             label="📥 Download Translated Comic",
@@ -629,16 +503,11 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
         )
 
     except Exception as e:
-
-        st.error(
-            f"Application Error: {str(e)}"
-        )
+        st.error(f"Application Error: {str(e)}")
 
     finally:
-
         if output is not None:
             output.close()
 
         if doc is not None:
             doc.close()
-    
