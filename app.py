@@ -7,6 +7,7 @@ from deep_translator import GoogleTranslator
 from concurrent.futures import ThreadPoolExecutor
 import io
 import glob
+import os
 
 st.set_page_config(
     page_title="ComicVerse AI",
@@ -145,31 +146,28 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
     output = None
 
     try:
-        # Check Hindi text shaping support
         if not features.check("raqm"):
-            st.error(
-                "Hindi rendering support missing. "
-                "Please check packages.txt and redeploy."
-            )
+            st.error("Hindi rendering support missing.")
             st.stop()
 
-        # Find Hindi font
-        font_files = glob.glob(
-            "/usr/share/fonts/**/NotoSansDevanagari-Regular.ttf",
-            recursive=True
+        # Use the exact font that passed your Hindi test
+        font_path = (
+            "/usr/share/fonts/truetype/noto/"
+            "NotoSerifDevanagari-Bold.ttf"
         )
 
-        if not font_files:
+        # Fallback if the verified font path is unavailable
+        if not os.path.exists(font_path):
             font_files = glob.glob(
                 "/usr/share/fonts/**/*Devanagari*.ttf",
                 recursive=True
             )
 
-        if not font_files:
-            st.error("Hindi font not found!")
-            st.stop()
+            if not font_files:
+                st.error("Hindi font not found!")
+                st.stop()
 
-        font_path = font_files[0]
+            font_path = font_files[0]
 
         # Open PDF
         doc = fitz.open(
@@ -298,7 +296,6 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
                     fill="white"
                 )
 
-                # Fit Hindi inside detected text area
                 font, lines, heights = fit_text(
                     draw,
                     translated,
@@ -387,35 +384,3 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
         if doc is not None:
             doc.close()
             
-font_files = glob.glob(
-    "/usr/share/fonts/**/*Devanagari*.ttf",
-    recursive=True
-)
-
-st.write("RAQM Support:", features.check("raqm"))
-st.write("Found Hindi Fonts:", font_files)
-
-if font_files:
-    font_path = font_files[0]
-    st.write("Selected Font:", font_path)
-
-    test_font = ImageFont.truetype(
-        font_path,
-        40,
-        layout_engine=ImageFont.Layout.RAQM
-    )
-
-    test_img = Image.new("RGB", (500, 120), "white")
-    test_draw = ImageDraw.Draw(test_img)
-
-    test_draw.text(
-        (10, 25),
-        "नमस्ते भारत हिंदी",
-        font=test_font,
-        fill="black"
-    )
-
-    st.image(test_img)
-else:
-    st.error("Hindi font not found")
-    
