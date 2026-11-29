@@ -58,16 +58,20 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
 
         total_pages = len(doc)
 
-        font_path = (
-            "/usr/share/fonts/truetype/noto/"
-            "NotoSansDevanagari-Regular.ttf"
-        )
+        import glob
 
-        if not os.path.exists(font_path):
-            font_path = (
-                "/usr/share/fonts/truetype/dejavu/"
-                "DejaVuSans.ttf"
-            )
+font_files = glob.glob(
+    "/usr/share/fonts/**/NotoSansDevanagari-Regular.ttf",
+    recursive=True
+)
+
+if not font_files:
+    st.error(
+        "Hindi font nahi mila. packages.txt mein fonts-noto-core check karo."
+    )
+    st.stop()
+
+font_path = font_files[0]
 
         for page_no, page in enumerate(doc):
 
