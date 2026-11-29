@@ -339,6 +339,8 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
                     )
 
                     current_y += line_height + 3
+                    st.subheader("Translation Preview")
+st.image(image)
 
             # Create translated PDF page
             image_bytes = io.BytesIO()
