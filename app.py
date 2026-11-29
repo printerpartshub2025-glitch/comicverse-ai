@@ -126,6 +126,23 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
             st.stop()
 
         font_path = font_files[0]
+        test_font = ImageFont.truetype(
+    font_path,
+    32,
+    layout_engine=ImageFont.Layout.RAQM
+)
+
+test_image = Image.new("RGB", (400, 100), "white")
+test_draw = ImageDraw.Draw(test_image)
+
+test_draw.text(
+    (10, 20),
+    "नमस्ते भारत हिंदी",
+    font=test_font,
+    fill="black"
+)
+
+st.image(test_image, caption="Hindi Font Test")
 
         if not features.check("raqm"):
             st.error(
