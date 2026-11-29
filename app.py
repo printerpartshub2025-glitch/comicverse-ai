@@ -3,11 +3,14 @@ import streamlit as st
 import fitz
 import pytesseract
 from PIL import Image, ImageDraw, ImageFont, features
-from deep_translator import GoogleTranslator
 import io
 import glob
 import os
 import time
+import json
+import urllib.request
+import urllib.parse
+
 
 st.set_page_config(
     page_title="ComicVerse AI",
@@ -42,63 +45,142 @@ language_code = languages[target]
 
 
 # --------------------------------
-# TRANSLATION WITH RATE LIMITING
+# MYMEMORY FREE TRANSLATOR
 # --------------------------------
+
+def split_text(text, max_bytes=450):
+
+    words = text.split()
+    chunks = []
+    current = ""
+
+    for word in words:
+
+        test = current + " " + word if current else word
+
+        if len(test.encode("utf-8")) <= max_bytes:
+            current = test
+
+        else:
+            if current:
+                chunks.append(current)
+
+            current = word
+
+    if current:
+        chunks.append(current)
+
+    return chunks
+
+
+def translate_one(text, language):
+
+    url = "https://api.mymemory.translated.net/get"
+
+    params = {
+        "q": text,
+        "langpair": f"en|{language}"
+    }
+
+    query = urllib.parse.urlencode(params)
+
+    request = urllib.request.Request(
+        f"{url}?{query}",
+        headers={
+            "User-Agent": "ComicVerseAI/1.0"
+        }
+    )
+
+    with urllib.request.urlopen(
+        request,
+        timeout=25
+    ) as response:
+
+        data = json.loads(
+            response.read().decode("utf-8")
+        )
+
+    if data.get("quotaFinished"):
+        raise Exception(
+            "MyMemory daily free limit finished. Try tomorrow."
+        )
+
+    if data.get("responseStatus") != 200:
+        raise Exception(
+            data.get("responseDetails", "Translation failed")
+        )
+
+    result = data.get(
+        "responseData", {}
+    ).get("translatedText", "")
+
+    if not result:
+        raise Exception("Empty translation received")
+
+    if "MYMEMORY WARNING" in result.upper():
+        raise Exception(result)
+
+    return result
+
 
 def translate_all_texts(texts, language, progress_text):
 
-    translator = GoogleTranslator(
-        source="en",
-        target=language
-    )
-
     results = []
-
     total = len(texts)
 
-    for index, text in enumerate(texts):
+    for index, original in enumerate(texts):
 
-        translated = None
-        error_message = None
-
-        progress_text.text(
+        progress_text.info(
             f"Translating text {index + 1} of {total}..."
         )
 
-        for attempt in range(3):
+        try:
 
-            try:
+            chunks = split_text(original)
+            translated_chunks = []
 
-                translated = translator.translate(text)
+            for chunk in chunks:
+
+                translated = None
+                last_error = None
+
+                for attempt in range(2):
+
+                    try:
+                        translated = translate_one(
+                            chunk,
+                            language
+                        )
+                        break
+
+                    except Exception as e:
+
+                        last_error = str(e)
+
+                        if "daily free limit" in last_error.lower():
+                            break
+
+                        if attempt == 0:
+                            time.sleep(3)
 
                 if not translated:
-                    raise Exception("Empty translation")
-
-                error_message = None
-                break
-
-            except Exception as e:
-
-                error_message = str(e)
-
-                if attempt < 2:
-
-                    wait_time = 10 * (attempt + 1)
-
-                    progress_text.warning(
-                        f"Translation limit/error. "
-                        f"Retrying after {wait_time} seconds..."
+                    raise Exception(
+                        last_error or "Translation failed"
                     )
 
-                    time.sleep(wait_time)
+                translated_chunks.append(translated)
 
-        results.append(
-            (translated, error_message)
-        )
+                time.sleep(1)
 
-        # Avoid sending requests too quickly
-        if index < total - 1:
-            time.sleep(1.5)
+            results.append(
+                (" ".join(translated_chunks), None)
+            )
+
+        except Exception as e:
+
+            results.append(
+                (None, str(e))
+            )
 
     return results
 
@@ -172,7 +254,6 @@ def wrap_text(text, font, draw, max_width, options):
         )
 
         if width <= max_width:
-
             current = test
 
         else:
@@ -236,7 +317,6 @@ def fit_text(draw, text, box, font_path, options):
         )
 
         if total_height <= max_height:
-
             return font, lines, heights
 
     font = ImageFont.truetype(
@@ -287,7 +367,6 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
             st.stop()
 
         font_path = get_font_path(language_code)
-
         text_options = get_text_options(language_code)
 
         doc = fitz.open(
@@ -312,7 +391,6 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
                 f"Processing page {page_no + 1} of {total_pages}"
             )
 
-            # Convert PDF page into image
             pix = page.get_pixmap(
                 matrix=fitz.Matrix(2, 2)
             )
@@ -321,7 +399,6 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
                 io.BytesIO(pix.tobytes("png"))
             ).convert("RGB")
 
-            # English OCR
             data = pytesseract.image_to_data(
                 image,
                 lang="eng",
@@ -352,7 +429,6 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
                     }
 
                 if line_no not in paragraphs[key]["lines"]:
-
                     paragraphs[key]["lines"][line_no] = []
 
                 paragraphs[key]["lines"][line_no].append(word)
@@ -366,7 +442,6 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
                     (x, y, x + w, y + h)
                 )
 
-            # Collect paragraphs
             entries = []
 
             for paragraph in paragraphs.values():
@@ -390,7 +465,6 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
                     (original, x1, y1, x2, y2)
                 )
 
-            # Sequential translation
             results = translate_all_texts(
                 [entry[0] for entry in entries],
                 language_code,
@@ -406,7 +480,6 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
                 f"Page {page_no + 1} Translation"
             )
 
-            # Show translations and draw successful results
             for index, (entry, result) in enumerate(
                 zip(entries, results)
             ):
@@ -415,9 +488,7 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
 
                 translated, error = result
 
-                with st.expander(
-                    f"Text {index + 1}"
-                ):
+                with st.expander(f"Text {index + 1}"):
 
                     st.write("Original English:")
                     st.write(original)
@@ -430,7 +501,6 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
                             "Translation failed: " + error
                         )
 
-                        # Keep original image unchanged
                         continue
 
                     st.write("Translated text:")
@@ -442,7 +512,6 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
 
                 successful += 1
 
-                # Expand text area slightly
                 margin = 5
 
                 box = (
@@ -508,7 +577,6 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
 
                     current_y += line_height + 4
 
-            # Summary
             st.write(
                 f"Successful translations: {successful}"
             )
@@ -517,7 +585,6 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
                 f"Failed translations: {failed}"
             )
 
-            # Final image preview
             st.subheader(
                 f"Final Image Preview - Page {page_no + 1}"
             )
@@ -527,7 +594,6 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
                 use_container_width=True
             )
 
-            # Add page to output PDF
             image_bytes = io.BytesIO()
 
             image.save(
@@ -558,7 +624,7 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
         st.download_button(
             label="📥 Download Translated Comic",
             data=pdf_bytes,
-            file_name="ComicVerse_Hindi.pdf",
+            file_name="ComicVerse_Translated.pdf",
             mime="application/pdf"
         )
 
@@ -575,3 +641,4 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
 
         if doc is not None:
             doc.close()
+    
