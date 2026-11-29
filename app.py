@@ -150,13 +150,11 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
             st.error("Hindi rendering support missing.")
             st.stop()
 
-        # Use the exact font that passed your Hindi test
         font_path = (
             "/usr/share/fonts/truetype/noto/"
             "NotoSerifDevanagari-Bold.ttf"
         )
 
-        # Fallback if the verified font path is unavailable
         if not os.path.exists(font_path):
             font_files = glob.glob(
                 "/usr/share/fonts/**/*Devanagari*.ttf",
@@ -169,7 +167,6 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
 
             font_path = font_files[0]
 
-        # Open PDF
         doc = fitz.open(
             stream=uploaded_file.getvalue(),
             filetype="pdf"
@@ -186,7 +183,6 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
             st.error("PDF is empty.")
             st.stop()
 
-        # Process pages
         for page_no, page in enumerate(doc):
 
             status.text(
@@ -209,7 +205,6 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
 
             paragraphs = {}
 
-            # Collect OCR words
             for i, word in enumerate(data["text"]):
 
                 word = word.strip()
@@ -246,7 +241,6 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
 
             entries = []
 
-            # Prepare paragraphs
             for paragraph in paragraphs.values():
 
                 original = " ".join(
@@ -268,7 +262,6 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
                     (original, x1, y1, x2, y2)
                 )
 
-            # Translate in parallel
             with ThreadPoolExecutor(max_workers=3) as executor:
 
                 results = list(
@@ -283,14 +276,12 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
 
             draw = ImageDraw.Draw(image)
 
-            # Draw translated text
             for entry, translated in zip(entries, results):
 
                 original, x1, y1, x2, y2 = entry
 
                 translated = translated or original
 
-                # Remove original text area
                 draw.rectangle(
                     (x1 - 3, y1 - 3, x2 + 3, y2 + 3),
                     fill="white"
@@ -339,8 +330,12 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
                     )
 
                     current_y += line_height + 3
-                    st.subheader("Translation Preview")
-st.image(image)
+
+            # Preview AFTER drawing all translated text
+            st.subheader(
+                f"Translation Preview - Page {page_no + 1}"
+            )
+            st.image(image, use_container_width=True)
 
             # Create translated PDF page
             image_bytes = io.BytesIO()
@@ -364,7 +359,6 @@ st.image(image)
                 (page_no + 1) / total_pages
             )
 
-        # Export PDF
         pdf_bytes = output.tobytes()
 
         status.success("Translation completed!")
