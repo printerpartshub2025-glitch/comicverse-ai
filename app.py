@@ -8,12 +8,18 @@ from concurrent.futures import ThreadPoolExecutor
 import io
 import glob
 
-st.set_page_config(page_title="ComicVerse AI", page_icon="📚")
+st.set_page_config(
+    page_title="ComicVerse AI",
+    page_icon="📚"
+)
 
 st.title("📚 ComicVerse AI")
 st.write("Translate your comics into your language!")
 
-uploaded_file = st.file_uploader("Upload Comic PDF", type=["pdf"])
+uploaded_file = st.file_uploader(
+    "Upload Comic PDF",
+    type=["pdf"]
+)
 
 languages = {
     "Hindi": "hi",
@@ -26,16 +32,22 @@ languages = {
     "Chinese": "zh-CN"
 }
 
-target = st.selectbox("Choose language", list(languages.keys()))
+target = st.selectbox(
+    "Choose language",
+    list(languages.keys())
+)
 
 
 def translate_text(item):
     text, language = item
+
     try:
-        return GoogleTranslator(
+        translator = GoogleTranslator(
             source="auto",
             target=language
-        ).translate(text) or text
+        )
+        return translator.translate(text) or text
+
     except Exception:
         return text
 
@@ -53,6 +65,7 @@ def wrap_text(text, font, draw, max_width):
         else:
             if current:
                 lines.append(current)
+
             current = word
 
     if current:
@@ -63,42 +76,64 @@ def wrap_text(text, font, draw, max_width):
 
 def fit_text(draw, text, box, font_path):
     x1, y1, x2, y2 = box
+
     max_width = max(1, x2 - x1 - 8)
     max_height = max(1, y2 - y1 - 8)
 
-    layout = (
-        ImageFont.Layout.RAQM
-        if features.check("raqm")
-        else ImageFont.Layout.BASIC
-    )
+    for size in range(32, 5, -1):
 
-    for size in range(28, 7, -1):
         font = ImageFont.truetype(
             font_path,
             size,
-            layout_engine=layout
+            layout_engine=ImageFont.Layout.RAQM
         )
 
-        lines = wrap_text(text, font, draw, max_width)
+        lines = wrap_text(
+            text,
+            font,
+            draw,
+            max_width
+        )
 
         heights = []
+
         for line in lines:
-            bbox = draw.textbbox((0, 0), line, font=font)
+            bbox = draw.textbbox(
+                (0, 0),
+                line,
+                font=font
+            )
             heights.append(bbox[3] - bbox[1])
 
-        total_height = sum(heights) + max(0, len(lines) - 1) * 3
+        total_height = (
+            sum(heights)
+            + max(0, len(lines) - 1) * 3
+        )
 
         if total_height <= max_height:
             return font, lines, heights
 
     font = ImageFont.truetype(
-        font_path, 8, layout_engine=layout
+        font_path,
+        6,
+        layout_engine=ImageFont.Layout.RAQM
     )
-    lines = wrap_text(text, font, draw, max_width)
+
+    lines = wrap_text(
+        text,
+        font,
+        draw,
+        max_width
+    )
+
     heights = []
 
     for line in lines:
-        bbox = draw.textbbox((0, 0), line, font=font)
+        bbox = draw.textbbox(
+            (0, 0),
+            line,
+            font=font
+        )
         heights.append(bbox[3] - bbox[1])
 
     return font, lines, heights
@@ -110,6 +145,15 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
     output = None
 
     try:
+        # Check Hindi text shaping support
+        if not features.check("raqm"):
+            st.error(
+                "Hindi rendering support missing. "
+                "Please check packages.txt and redeploy."
+            )
+            st.stop()
+
+        # Find Hindi font
         font_files = glob.glob(
             "/usr/share/fonts/**/NotoSansDevanagari-Regular.ttf",
             recursive=True
@@ -122,46 +166,29 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
             )
 
         if not font_files:
-            st.error("Hindi font nahi mila. packages.txt check karo.")
+            st.error("Hindi font not found!")
             st.stop()
 
         font_path = font_files[0]
-        test_font = ImageFont.truetype(
-    font_path,
-    32,
-    layout_engine=ImageFont.Layout.RAQM
-)
 
-test_image = Image.new("RGB", (400, 100), "white")
-test_draw = ImageDraw.Draw(test_image)
-
-test_draw.text(
-    (10, 20),
-    "नमस्ते भारत हिंदी",
-    font=test_font,
-    fill="black"
-)
-
-st.image(test_image, caption="Hindi Font Test")
-
-        if not features.check("raqm"):
-            st.error(
-                "Hindi rendering support available nahi hai. "
-                "Hindi text sahi nahi dikh sakta."
-            )
-            st.stop()
-
+        # Open PDF
         doc = fitz.open(
             stream=uploaded_file.getvalue(),
             filetype="pdf"
         )
 
         output = fitz.open()
+
         progress = st.progress(0)
         status = st.empty()
 
         total_pages = len(doc)
 
+        if total_pages == 0:
+            st.error("PDF is empty.")
+            st.stop()
+
+        # Process pages
         for page_no, page in enumerate(doc):
 
             status.text(
@@ -184,6 +211,7 @@ st.image(test_image, caption="Hindi Font Test")
 
             paragraphs = {}
 
+            # Collect OCR words
             for i, word in enumerate(data["text"]):
 
                 word = word.strip()
@@ -220,6 +248,7 @@ st.image(test_image, caption="Hindi Font Test")
 
             entries = []
 
+            # Prepare paragraphs
             for paragraph in paragraphs.values():
 
                 original = " ".join(
@@ -241,7 +270,9 @@ st.image(test_image, caption="Hindi Font Test")
                     (original, x1, y1, x2, y2)
                 )
 
+            # Translate in parallel
             with ThreadPoolExecutor(max_workers=3) as executor:
+
                 results = list(
                     executor.map(
                         translate_text,
@@ -254,17 +285,20 @@ st.image(test_image, caption="Hindi Font Test")
 
             draw = ImageDraw.Draw(image)
 
+            # Draw translated text
             for entry, translated in zip(entries, results):
 
                 original, x1, y1, x2, y2 = entry
 
                 translated = translated or original
 
+                # Remove original text area
                 draw.rectangle(
                     (x1 - 3, y1 - 3, x2 + 3, y2 + 3),
                     fill="white"
                 )
 
+                # Fit Hindi inside detected text area
                 font, lines, heights = fit_text(
                     draw,
                     translated,
@@ -272,23 +306,32 @@ st.image(test_image, caption="Hindi Font Test")
                     font_path
                 )
 
-                total_height = sum(heights) + max(0, len(lines) - 1) * 3
+                total_height = (
+                    sum(heights)
+                    + max(0, len(lines) - 1) * 3
+                )
+
                 current_y = y1 + max(
-                    2, (y2 - y1 - total_height) // 2
+                    2,
+                    (y2 - y1 - total_height) // 2
                 )
 
                 for line, line_height in zip(lines, heights):
 
                     text_width = draw.textlength(
-                        line, font=font
+                        line,
+                        font=font
                     )
 
                     text_x = x1 + max(
-                        2, (x2 - x1 - text_width) // 2
+                        2,
+                        (x2 - x1 - text_width) // 2
                     )
 
                     bbox = draw.textbbox(
-                        (0, 0), line, font=font
+                        (0, 0),
+                        line,
+                        font=font
                     )
 
                     draw.text(
@@ -300,8 +343,13 @@ st.image(test_image, caption="Hindi Font Test")
 
                     current_y += line_height + 3
 
+            # Create translated PDF page
             image_bytes = io.BytesIO()
-            image.save(image_bytes, format="PNG")
+
+            image.save(
+                image_bytes,
+                format="PNG"
+            )
 
             new_page = output.new_page(
                 width=page.rect.width,
@@ -313,14 +361,17 @@ st.image(test_image, caption="Hindi Font Test")
                 stream=image_bytes.getvalue()
             )
 
-            progress.progress((page_no + 1) / total_pages)
+            progress.progress(
+                (page_no + 1) / total_pages
+            )
 
+        # Export PDF
         pdf_bytes = output.tobytes()
 
         status.success("Translation completed!")
 
         st.download_button(
-            "📥 Download Translated Comic",
+            label="📥 Download Translated Comic",
             data=pdf_bytes,
             file_name="ComicVerse_Hindi.pdf",
             mime="application/pdf"
@@ -335,4 +386,3 @@ st.image(test_image, caption="Hindi Font Test")
 
         if doc is not None:
             doc.close()
-                
