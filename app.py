@@ -4,9 +4,9 @@ import fitz
 import pytesseract
 from PIL import Image, ImageDraw, ImageFont
 from deep_translator import GoogleTranslator
+from concurrent.futures import ThreadPoolExecutor
 import io
 import os
-import textwrap
 
 st.set_page_config(page_title="ComicVerse AI", page_icon="📚")
 
@@ -30,20 +30,55 @@ languages = {
 
 target = st.selectbox("Choose language", list(languages.keys()))
 
-if uploaded_file and st.button("🌍 Translate My Comic"):
+
+def translate_one(args):
+    text, target_language = args
     try:
-        doc = fitz.open(stream=uploaded_file.read(), filetype="pdf")
-        output = fitz.open()
         translator = GoogleTranslator(
             source="auto",
-            target=languages[target]
+            target=target_language
         )
+        return translator.translate(text) or text
+    except Exception:
+        return text
+
+
+if uploaded_file and st.button("🌍 Translate My Comic"):
+
+    try:
+        doc = fitz.open(
+            stream=uploaded_file.read(),
+            filetype="pdf"
+        )
+
+        output = fitz.open()
 
         progress = st.progress(0)
         status = st.empty()
 
+        total_pages = len(doc)
+
+        font_path = (
+            "/usr/share/fonts/truetype/noto/"
+            "NotoSansDevanagari-Regular.ttf"
+        )
+
+        if not os.path.exists(font_path):
+            font_path = (
+                "/usr/share/fonts/truetype/dejavu/"
+                "DejaVuSans.ttf"
+            )
+
         for page_no, page in enumerate(doc):
-            pix = page.get_pixmap(matrix=fitz.Matrix(2, 2))
+
+            status.text(
+                f"Processing page {page_no + 1} of {total_pages}..."
+            )
+
+            pix = page.get_pixmap(
+                matrix=fitz.Matrix(2, 2)
+            )
+
             image = Image.open(
                 io.BytesIO(pix.tobytes("png"))
             ).convert("RGB")
@@ -57,7 +92,9 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
             lines = {}
 
             for i, word in enumerate(data["text"]):
+
                 word = word.strip()
+
                 if not word:
                     continue
 
@@ -79,65 +116,102 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
                 y = data["top"][i]
                 w = data["width"][i]
                 h = data["height"][i]
-                lines[key]["boxes"].append((x, y, x+w, y+h))
+
+                lines[key]["boxes"].append(
+                    (x, y, x + w, y + h)
+                )
 
             draw = ImageDraw.Draw(image)
 
-            font_path = (
-                "/usr/share/fonts/truetype/noto/"
-                "NotoSansDevanagari-Regular.ttf"
-            )
-
-            if not os.path.exists(font_path):
-                font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+            entries = []
 
             for line in lines.values():
-                
-from concurrent.futures import ThreadPoolExecutor
 
-entries = []
+                original = " ".join(line["words"])
 
-for line in lines.values():
-    original = " ".join(line["words"])
+                if len(original) < 2:
+                    continue
 
-    if len(original) < 2:
-        continue
+                boxes = line["boxes"]
 
-    boxes = line["boxes"]
-    x1 = min(b[0] for b in boxes)
-    y1 = min(b[1] for b in boxes)
-    x2 = max(b[2] for b in boxes)
-    y2 = max(b[3] for b in boxes)
+                x1 = min(b[0] for b in boxes)
+                y1 = min(b[1] for b in boxes)
+                x2 = max(b[2] for b in boxes)
+                y2 = max(b[3] for b in boxes)
 
-    entries.append((original, x1, y1, x2, y2))
+                entries.append(
+                    (original, x1, y1, x2, y2)
+                )
 
-def translate_one(text):
-    return translator.translate(text)
+            # Translate lines in parallel
+            with ThreadPoolExecutor(max_workers=3) as executor:
 
-with ThreadPoolExecutor(max_workers=5) as executor:
-    results = list(
-        executor.map(
-            translate_one,
-            [entry[0] for entry in entries]
+                results = list(
+                    executor.map(
+                        translate_one,
+                        [
+                            (entry[0], languages[target])
+                            for entry in entries
+                        ]
+                    )
+                )
+
+            # Draw translated text
+            for entry, translated in zip(entries, results):
+
+                original, x1, y1, x2, y2 = entry
+
+                draw.rectangle(
+                    (x1 - 2, y1 - 2, x2 + 2, y2 + 2),
+                    fill="white"
+                )
+
+                font_size = max(12, min(30, y2 - y1 + 4))
+
+                font = ImageFont.truetype(
+                    font_path,
+                    font_size
+                )
+
+                draw.text(
+                    (x1, y1),
+                    translated or original,
+                    fill="black",
+                    font=font
+                )
+
+            # Convert translated image into PDF page
+            image_bytes = io.BytesIO()
+            image.save(image_bytes, format="PNG")
+
+            new_page = output.new_page(
+                width=page.rect.width,
+                height=page.rect.height
+            )
+
+            new_page.insert_image(
+                new_page.rect,
+                stream=image_bytes.getvalue()
+            )
+
+            progress.progress(
+                (page_no + 1) / total_pages
+            )
+
+        # Save final PDF
+        pdf_bytes = output.tobytes()
+
+        output.close()
+        doc.close()
+
+        status.success("Translation completed!")
+
+        st.download_button(
+            label="📥 Download Translated Comic",
+            data=pdf_bytes,
+            file_name="ComicVerse_Translated.pdf",
+            mime="application/pdf"
         )
-    )
 
-for entry, translated in zip(entries, results):
-    original, x1, y1, x2, y2 = entry
-
-    draw.rectangle(
-        (x1-2, y1-2, x2+2, y2+2),
-        fill="white"
-    )
-
-    font_size = max(12, y2-y1)
-    font = ImageFont.truetype(font_path, font_size)
-
-    draw.text(
-        (x1, y1),
-        translated or original,
-        fill="black",
-        font=font
-    )
-
-                
+    except Exception as e:
+        st.error(f"Error: {str(e)}")
