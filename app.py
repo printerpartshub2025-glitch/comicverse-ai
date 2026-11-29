@@ -38,6 +38,13 @@ target = st.selectbox(
     list(languages.keys())
 )
 
+language_code = languages[target]
+
+# Pillow language codes
+pil_language = {
+    "zh-CN": "zh"
+}.get(language_code, language_code)
+
 
 def translate_text(item):
     text, language = item
@@ -47,22 +54,41 @@ def translate_text(item):
             source="auto",
             target=language
         )
+
         return translator.translate(text) or text
 
     except Exception:
         return text
 
 
+def get_text_options():
+    return {
+        "direction": "ltr",
+        "language": pil_language
+    }
+
+
 def wrap_text(text, font, draw, max_width):
+
     words = text.split()
     lines = []
     current = ""
 
+    options = get_text_options()
+
     for word in words:
+
         test = current + " " + word if current else word
 
-        if draw.textlength(test, font=font) <= max_width:
+        width = draw.textlength(
+            test,
+            font=font,
+            **options
+        )
+
+        if width <= max_width:
             current = test
+
         else:
             if current:
                 lines.append(current)
@@ -76,10 +102,13 @@ def wrap_text(text, font, draw, max_width):
 
 
 def fit_text(draw, text, box, font_path):
+
     x1, y1, x2, y2 = box
 
     max_width = max(1, x2 - x1 - 8)
     max_height = max(1, y2 - y1 - 8)
+
+    options = get_text_options()
 
     for size in range(32, 5, -1):
 
@@ -99,11 +128,14 @@ def fit_text(draw, text, box, font_path):
         heights = []
 
         for line in lines:
+
             bbox = draw.textbbox(
                 (0, 0),
                 line,
-                font=font
+                font=font,
+                **options
             )
+
             heights.append(bbox[3] - bbox[1])
 
         total_height = (
@@ -130,11 +162,14 @@ def fit_text(draw, text, box, font_path):
     heights = []
 
     for line in lines:
+
         bbox = draw.textbbox(
             (0, 0),
             line,
-            font=font
+            font=font,
+            **options
         )
+
         heights.append(bbox[3] - bbox[1])
 
     return font, lines, heights
@@ -146,26 +181,38 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
     output = None
 
     try:
+
         if not features.check("raqm"):
-            st.error("Hindi rendering support missing.")
+            st.error("RAQM support is missing.")
             st.stop()
 
-        font_path = (
-            "/usr/share/fonts/truetype/noto/"
-            "NotoSerifDevanagari-Bold.ttf"
-        )
+        # Hindi font
+        if language_code == "hi":
 
-        if not os.path.exists(font_path):
-            font_files = glob.glob(
-                "/usr/share/fonts/**/*Devanagari*.ttf",
-                recursive=True
+            font_path = (
+                "/usr/share/fonts/truetype/noto/"
+                "NotoSerifDevanagari-Bold.ttf"
             )
 
-            if not font_files:
-                st.error("Hindi font not found!")
-                st.stop()
+            if not os.path.exists(font_path):
 
-            font_path = font_files[0]
+                font_files = glob.glob(
+                    "/usr/share/fonts/**/*Devanagari*.ttf",
+                    recursive=True
+                )
+
+                if not font_files:
+                    st.error("Hindi font not found!")
+                    st.stop()
+
+                font_path = font_files[0]
+
+        else:
+            font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+
+            if not os.path.exists(font_path):
+                st.error("Required font not found!")
+                st.stop()
 
         doc = fitz.open(
             stream=uploaded_file.getvalue(),
@@ -262,20 +309,41 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
                     (original, x1, y1, x2, y2)
                 )
 
+            # Translate paragraphs
             with ThreadPoolExecutor(max_workers=3) as executor:
 
                 results = list(
                     executor.map(
                         translate_text,
                         [
-                            (entry[0], languages[target])
+                            (entry[0], language_code)
                             for entry in entries
                         ]
                     )
                 )
 
-            draw = ImageDraw.Draw(image)
+            # Show actual translated text
+            st.subheader(
+                f"Text Translation - Page {page_no + 1}"
+            )
 
+            for index, (entry, translated) in enumerate(
+                zip(entries, results)
+            ):
+
+                with st.expander(
+                    f"Text {index + 1}"
+                ):
+                    st.write("Original:")
+                    st.write(entry[0])
+
+                    st.write("Translated:")
+                    st.write(translated)
+
+            draw = ImageDraw.Draw(image)
+            options = get_text_options()
+
+            # Draw translated text
             for entry, translated in zip(entries, results):
 
                 original, x1, y1, x2, y2 = entry
@@ -308,7 +376,8 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
 
                     text_width = draw.textlength(
                         line,
-                        font=font
+                        font=font,
+                        **options
                     )
 
                     text_x = x1 + max(
@@ -319,25 +388,31 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
                     bbox = draw.textbbox(
                         (0, 0),
                         line,
-                        font=font
+                        font=font,
+                        **options
                     )
 
                     draw.text(
                         (text_x, current_y - bbox[1]),
                         line,
                         fill="black",
-                        font=font
+                        font=font,
+                        **options
                     )
 
                     current_y += line_height + 3
 
-            # Preview AFTER drawing all translated text
+            # Final image preview
             st.subheader(
                 f"Translation Preview - Page {page_no + 1}"
             )
-            st.image(image, use_container_width=True)
 
-            # Create translated PDF page
+            st.image(
+                image,
+                use_container_width=True
+            )
+
+            # Create PDF page
             image_bytes = io.BytesIO()
 
             image.save(
@@ -371,12 +446,13 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
         )
 
     except Exception as e:
+
         st.error(f"Error: {str(e)}")
 
     finally:
+
         if output is not None:
             output.close()
 
         if doc is not None:
             doc.close()
-            
