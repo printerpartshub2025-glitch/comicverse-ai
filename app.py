@@ -386,3 +386,36 @@ if uploaded_file and st.button("🌍 Translate My Comic"):
 
         if doc is not None:
             doc.close()
+            
+font_files = glob.glob(
+    "/usr/share/fonts/**/*Devanagari*.ttf",
+    recursive=True
+)
+
+st.write("RAQM Support:", features.check("raqm"))
+st.write("Found Hindi Fonts:", font_files)
+
+if font_files:
+    font_path = font_files[0]
+    st.write("Selected Font:", font_path)
+
+    test_font = ImageFont.truetype(
+        font_path,
+        40,
+        layout_engine=ImageFont.Layout.RAQM
+    )
+
+    test_img = Image.new("RGB", (500, 120), "white")
+    test_draw = ImageDraw.Draw(test_img)
+
+    test_draw.text(
+        (10, 25),
+        "नमस्ते भारत हिंदी",
+        font=test_font,
+        fill="black"
+    )
+
+    st.image(test_img)
+else:
+    st.error("Hindi font not found")
+    
